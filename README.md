@@ -24,6 +24,15 @@ A public, append-only record of ARGUS's weekly forecasts of the Ukraine front li
 ## Advance forecast (second record)
 From 2026-10-25 a separate, pre-registered forecast of how much ground (km² per cell) is gained each week runs in `advance/`. It has its own rule (sha256 `2e78412f…e320`) and its own receipts. Its honest expectation is stated up front in `advance/README.md`.
 
+## Every live forecast (scorecard)
+From 2026-12-08, `scorecard/` lays every live ARGUS forecast beside the naive baselines its own pre-registration names (the usual rate, and the same as last week). It is rebuilt each cycle from the ARGUS Battle Database resolution records (method: `docs/models/FORECAST-SCORECARD-v1.md` in that repository) and is a derived summary, not part of the append-only record above.
+- `scorecard.csv`: per forecast and baseline, how many counted weeks the model scored lower, the latest counted week's scores and how many weeks remain before that forecast's own test. A count, not a claim of skill.
+- `weeks.csv`: every week behind those counts, including uncounted and awaiting weeks.
+- Every row is labelled `RESEARCH_MODE;NOT_QUOTABLE`. No AUC is published: most front cells are coast or border slivers that inflate it.
+- Forecasts whose inputs are not cleared for public commercial use (air-defence and strike forecasts resolved on a CC BY-NC-SA data set; a challenger that uses the DeepStateMap API) are listed with the reason and no numbers.
+- `check_integrity.py` refuses a scorecard that lacks the labels, carries AUC, gives numbers for a held forecast, or whose rule v1 G and climatology Briers differ from `scores.csv`.
+- Credits: front line, DeepStateMap.live; event reports, VIINA (Zhukov), ODbL.
+
 ## What this is not
 - **Not evidence of skill yet.** 5 weeks counted; not evidence of skill (mdo-front-2026-10-11, mdo-front-2026-10-18, mdo-front-2026-10-25, mdo-front-2026-11-01 and mdo-front-2026-11-08, scored on the 2026-10-18, 2026-10-25, 2026-11-01, 2026-11-08 and 2026-11-15 maps). The rule's test runs after 8 counted weeks.
   - The first row (2026-10-02) was issued before an independent confirmer existed, so it never counts.

@@ -20,7 +20,7 @@ class IntegrityTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         for name in ("receipts.csv", "scores.csv", "SCORING-RULE-v1.md", "SCORING-RULE-v1-ADDENDUM-1.md"):
             shutil.copyfile(SOURCE / name, self.root / name)
-        for name in ("reveals", "advance"):
+        for name in ("reveals", "advance", "scorecard"):
             shutil.copytree(SOURCE / name, self.root / name)
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
         self.git("add", ".")
@@ -252,6 +252,38 @@ class IntegrityTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             check_history(self.root, "--not-a-commit")
 
+
+
+    def test_scorecard_held_stream_with_numbers_fails(self):
+        self.replace("scorecard/scorecard.csv", b"(MASK_V1),,,,,,,,,,MDO-FRONT-FC1", b"(MASK_V1),,,3,,,,,,,MDO-FRONT-FC1")
+        with self.assertRaisesRegex(ValueError, "held stream"):
+            check_integrity(self.root)
+
+    def test_scorecard_row_without_labels_fails(self):
+        self.replace("scorecard/weeks.csv", b",RESEARCH_MODE;NOT_QUOTABLE\n", b",RESEARCH_MODE\n")
+        with self.assertRaisesRegex(ValueError, "lacks"):
+            check_integrity(self.root)
+
+    def test_scorecard_g_brier_must_match_scores(self):
+        self.replace("scorecard/weeks.csv", b"mdo-front-2026-10-11,2026-10-11,2026-10-18,resolved,yes,,climatology,0.023253",
+                     b"mdo-front-2026-10-11,2026-10-11,2026-10-18,resolved,yes,,climatology,0.013253")
+        with self.assertRaisesRegex(ValueError, "differs from scores.csv"):
+            check_integrity(self.root)
+
+    def test_scorecard_summary_brier_must_match_scores(self):
+        self.replace("scorecard/scorecard.csv", b",climatology,5,5,mdo-front-2026-11-08,0.016611,",
+                     b",climatology,5,5,mdo-front-2026-11-08,0.999999,")
+        with self.assertRaisesRegex(ValueError, "latest G or climatology Brier differs"):
+            check_integrity(self.root)
+
+    def test_scorecard_auc_fails(self):
+        self.replace("scorecard/scorecard.csv", b"pending: 5 of 8", b"auc 0.9; pending: 5 of 8")
+        with self.assertRaisesRegex(ValueError, "AUC"):
+            check_integrity(self.root)
+
+    def test_scorecard_is_optional(self):
+        shutil.rmtree(self.root / "scorecard")
+        check_integrity(self.root)
 
 if __name__ == "__main__":
     unittest.main()
