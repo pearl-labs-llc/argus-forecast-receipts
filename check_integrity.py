@@ -30,6 +30,14 @@ SCORE_COLUMNS = {
     "advance/": "forecast_id,counted_under_advance_rule_v1,cells,model,crps_km2,mae_log1p_median",
 }
 TABLES = ("receipts.csv", "scores.csv", "advance/receipts.csv", "advance/scores.csv")
+# The all-forecasts scorecard (ARG-1899) is a derived summary rebuilt each cycle from the ARGUS Battle Database
+# resolution records; it is not part of the append-only record, so it is checked for shape and honesty, not history.
+SCORECARD_COLUMNS = ("stream_id,name,domain,model,metric,scope,question,baseline,counted_weeks,model_lower_weeks,"
+                     "latest_forecast_id,latest_model_score,latest_baseline_score,weeks_to_verdict,verdict_status,"
+                     "prereg,public,held_reason,headline,labels")
+SCORECARD_WEEK_COLUMNS = ("stream,forecast_id,issued,due,status,counted,question,baseline,model_score,baseline_score,"
+                          "model_lower,resolution,labels")
+SCORECARD_LABELS = "RESEARCH_MODE;NOT_QUOTABLE"
 HEX_SHA = re.compile(r"[0-9a-f]{64}\Z")
 # A forecast may gain later status lines (pending -> confirmed -> resolved/missed); the newest line wins, the first
 # line is the commitment and every commitment field stays identical. Mirrors the ARGUS app's receipts parser.
@@ -52,7 +60,7 @@ def regular_file(root, filename):
     return path
 
 
-def read_rows(root, filename, columns):
+def read_rows(root, filename, columns, allow_empty=False):
     raw = regular_file(root, filename).read_bytes()
     require(raw.endswith(b"\n"), f"{filename}: must end in a newline before appending")
     reader = csv.DictReader(io.StringIO(raw.decode("utf-8"), newline=""), strict=True)
@@ -60,7 +68,7 @@ def read_rows(root, filename, columns):
     rows = list(reader)
     for row in rows:
         require(None not in row and None not in row.values(), f"{filename}: wrong column count")
-        require(all(value.strip() for key, value in row.items() if key != "auc"),
+        require(allow_empty or all(value.strip() for key, value in row.items() if key != "auc"),
                 f"{filename}: empty required field")
     return rows
 
@@ -242,6 +250,39 @@ def check_history(root, base):
             require(new.startswith(old), f"{filename}: existing CSV bytes changed; append only")
 
 
+def check_scorecard(root):
+    """Optional scorecard/: labels on every row, no AUC, no numbers for held streams, and rule v1 G scores that
+    match scores.csv exactly."""
+    folder = root / "scorecard"
+    if not folder.exists():
+        return
+    rows = read_rows(root, "scorecard/scorecard.csv", SCORECARD_COLUMNS, allow_empty=True)
+    weeks = read_rows(root, "scorecard/weeks.csv", SCORECARD_WEEK_COLUMNS, allow_empty=True)
+    for name in ("scorecard/scorecard.csv", "scorecard/weeks.csv"):
+        require(not re.search(r"\bauc\b", (root / name).read_text(encoding="utf-8"), re.I), f"{name}: AUC is never published")
+    public = set()
+    for row in rows:
+        require(row["labels"] == SCORECARD_LABELS, f"scorecard: {row['stream_id']} lacks {SCORECARD_LABELS}")
+        require(row["public"] in {"yes", "no"}, f"scorecard: {row['stream_id']} public must be yes or no")
+        numbers = ("counted_weeks", "model_lower_weeks", "latest_model_score", "latest_baseline_score", "weeks_to_verdict")
+        if row["public"] == "no":
+            require(row["held_reason"] and all(row[k] == "" for k in numbers),
+                    f"scorecard: held stream {row['stream_id']} must give a reason and no numbers")
+        else:
+            public.add(row["stream_id"])
+            require(int(row["model_lower_weeks"]) <= int(row["counted_weeks"]), f"scorecard: {row['stream_id']} counts")
+    scores = {(r["forecast_id"], r["model"]): r for r in read_rows(root, "scores.csv", SCORE_COLUMNS[""])}
+    for row in weeks:
+        require(row["labels"] == SCORECARD_LABELS, f"scorecard weeks: {row['forecast_id']} lacks {SCORECARD_LABELS}")
+        require(row["stream"] in public, f"scorecard weeks: {row['stream']} is not a public stream")
+        if row["stream"] == "front-g" and row["status"] == "resolved" and row["baseline"] == "climatology":
+            published = scores.get((row["forecast_id"], "G"))
+            require(published is not None, f"scorecard weeks: {row['forecast_id']} has no G row in scores.csv")
+            require(float(row["model_score"]) == float(published["brier"])
+                    and float(row["baseline_score"]) == float(published["climatology_brier"]),
+                    f"scorecard weeks: {row['forecast_id']} G or climatology Brier differs from scores.csv")
+
+
 def check_integrity(root, base=None):
     root = Path(root)
     for filename, digest in RULE_PINS.items():
@@ -251,6 +292,7 @@ def check_integrity(root, base=None):
         check_lane(root, prefix)
     if base:
         check_history(root, base)
+    check_scorecard(root)
 
 
 def main():
