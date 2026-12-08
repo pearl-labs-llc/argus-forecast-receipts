@@ -281,6 +281,13 @@ def check_scorecard(root):
             require(float(row["model_score"]) == float(published["brier"])
                     and float(row["baseline_score"]) == float(published["climatology_brier"]),
                     f"scorecard weeks: {row['forecast_id']} G or climatology Brier differs from scores.csv")
+    for row in rows:
+        if row["stream_id"] == "front-g" and row["baseline"] == "climatology" and row["latest_forecast_id"]:
+            published = scores.get((row["latest_forecast_id"], "G"))
+            require(published is not None, f"scorecard: {row['latest_forecast_id']} has no G row in scores.csv")
+            require(float(row["latest_model_score"]) == float(published["brier"])
+                    and float(row["latest_baseline_score"]) == float(published["climatology_brier"]),
+                    f"scorecard: front-g latest G or climatology Brier differs from scores.csv")
 
 
 def check_integrity(root, base=None):

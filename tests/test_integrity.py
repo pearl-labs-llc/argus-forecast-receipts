@@ -270,6 +270,12 @@ class IntegrityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs from scores.csv"):
             check_integrity(self.root)
 
+    def test_scorecard_summary_brier_must_match_scores(self):
+        self.replace("scorecard/scorecard.csv", b",climatology,5,5,mdo-front-2026-11-08,0.016611,",
+                     b",climatology,5,5,mdo-front-2026-11-08,0.999999,")
+        with self.assertRaisesRegex(ValueError, "latest G or climatology Brier differs"):
+            check_integrity(self.root)
+
     def test_scorecard_auc_fails(self):
         self.replace("scorecard/scorecard.csv", b"pending: 5 of 8", b"auc 0.9; pending: 5 of 8")
         with self.assertRaisesRegex(ValueError, "AUC"):
