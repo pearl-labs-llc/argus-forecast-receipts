@@ -34,7 +34,7 @@ From 2026-12-08, `scorecard/` lays every live ARGUS forecast beside the naive ba
 - Credits: front line, DeepStateMap.live; event reports, VIINA (Zhukov), ODbL.
 
 ## What this is not
-- **Not evidence of skill yet.** 5 weeks counted; not evidence of skill (mdo-front-2026-10-11, mdo-front-2026-10-18, mdo-front-2026-10-25, mdo-front-2026-11-01 and mdo-front-2026-11-08, scored on the 2026-10-18, 2026-10-25, 2026-11-01, 2026-11-08 and 2026-11-15 maps). The rule's test runs after 8 counted weeks.
+- **Not evidence of skill yet.** 6 weeks counted; not evidence of skill (mdo-front-2026-10-11, mdo-front-2026-10-18, mdo-front-2026-10-25, mdo-front-2026-11-01, mdo-front-2026-11-08 and mdo-front-2026-12-06, scored on the 2026-10-18, 2026-10-25, 2026-11-01, 2026-11-08, 2026-11-15 and 2026-12-13 maps). The rule's test runs after 8 counted weeks.
   - The first row (2026-10-02) was issued before an independent confirmer existed, so it never counts.
   - Single weeks are not evidence.
 - **A research model.** It is not calibrated against any public benchmark and is not an operational product.
