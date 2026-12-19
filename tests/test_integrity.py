@@ -303,6 +303,15 @@ class IntegrityTests(unittest.TestCase):
         self.replace("scorecard/mdo-week.csv", b",34e62a06", b",34e6x")
         self.reject("mdo-week")
 
+    def test_mdo_week_impossible_lock_time_fails(self):
+        self.replace("scorecard/mdo-week.csv", b"2026-12-13T17:06:36+00:00", b"2026-99-99T99:99:99+00:00")
+        self.reject("mdo-week")
+
+    def test_mdo_week_impossible_seal_time_fails(self):
+        data = (self.root / "scorecard/mdo-week.csv").read_bytes()
+        (self.root / "scorecard/mdo-week.csv").write_bytes(data.replace(b"2026-12-13T18:15:14+00:00", b"2026-12-13T25:15:14+00:00"))
+        self.reject("mdo-week")
+
     def test_mdo_week_labels_required(self):
         self.replace("scorecard/mdo-week.csv", b"sealed,,RESEARCH_MODE;NOT_QUOTABLE", b"sealed,,RESEARCH_MODE")
         self.reject("lacks RESEARCH_MODE;NOT_QUOTABLE")

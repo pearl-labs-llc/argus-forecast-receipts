@@ -43,7 +43,20 @@ SCORECARD_LABELS = "RESEARCH_MODE;NOT_QUOTABLE"
 MDO_WEEK_COLUMNS = ("bundle_id,cycle_sunday,sealed,bundle_sealed_utc,bundle_sha256,part,domain,part_forecast_id,"
                     "part_sha256,part_committed_utc,status,missing_reason,labels")
 MDO_WEEK_PARTS = {"G", "ADV", "FC1", "SC-W1", "SW", "IX", "RT-WEEK", "RT-CAL"}
-UTC_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\+00:00|Z)\Z")
+UTC_TIME_SHAPE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\+00:00|Z)\Z")
+
+
+def utc_time_ok(text):
+    """A lock time must be UTC in the fixed shape AND a real date and time."""
+    if not UTC_TIME_SHAPE.match(text):
+        return False
+    try:
+        datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
+
+
 PLAIN_TEXT = re.compile(r"[^\x00-\x1f<>]{0,160}\Z")
 HEX_SHA = re.compile(r"[0-9a-f]{64}\Z")
 # A forecast may gain later status lines (pending -> confirmed -> resolved/missed); the newest line wins, the first
@@ -314,7 +327,7 @@ def check_mdo_week(root):
             raise ValueError(f"mdo-week: {bid} cycle_sunday is not a date")
         require(sunday.weekday() == 6 and bid == f"mdo-week-{row['cycle_sunday']}", f"mdo-week: {bid} is not mdo-week-<Sunday>")
         require(row["sealed"] in {"yes", "no"}, f"mdo-week: {bid} sealed must be yes or no")
-        require(UTC_TIME.match(row["bundle_sealed_utc"]) and HEX_SHA.match(row["bundle_sha256"]), f"mdo-week: {bid} time or hash")
+        require(utc_time_ok(row["bundle_sealed_utc"]) and HEX_SHA.match(row["bundle_sha256"]), f"mdo-week: {bid} time or hash")
         head = (row["sealed"], row["bundle_sealed_utc"], row["bundle_sha256"])
         require(bundles.setdefault(bid, head) == head, f"mdo-week: rows of {bid} disagree")
         require(row["part"] in MDO_WEEK_PARTS, f"mdo-week: {bid} unknown part {row['part']}")
@@ -323,7 +336,7 @@ def check_mdo_week(root):
         require(PLAIN_TEXT.match(row["domain"]) and PLAIN_TEXT.match(row["missing_reason"]), f"mdo-week: {bid} text")
         if row["status"] == "sealed":
             require(re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,60}", row["part_forecast_id"]) and HEX_SHA.match(row["part_sha256"])
-                    and UTC_TIME.match(row["part_committed_utc"]) and row["missing_reason"] == "",
+                    and utc_time_ok(row["part_committed_utc"]) and row["missing_reason"] == "",
                     f"mdo-week: {bid} sealed part {row['part']} is incomplete")
         else:
             require(row["status"] == "missing", f"mdo-week: {bid} {row['part']} status must be sealed or missing")
