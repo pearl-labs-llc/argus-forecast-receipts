@@ -290,6 +290,30 @@ class IntegrityTests(unittest.TestCase):
         shutil.copytree(SOURCE / "scorecard", self.root / "scorecard")
         check_integrity(self.root, "HEAD")
 
+    def test_league_fixture_passes_and_is_optional(self):
+        check_integrity(self.root, "HEAD")
+        (self.root / "scorecard/league.csv").unlink()
+        check_integrity(self.root, "HEAD")
+
+    def test_league_held_stream_with_numbers_fails(self):
+        self.replace("scorecard/league.csv", b"FC1,brier,PENDING,,,,,,,,", b"FC1,brier,PENDING,,,,,3,,,")
+        self.reject("held stream front-fc1")
+
+    def test_league_shadow_stream_fails(self):
+        self.replace("scorecard/league.csv", b",front-fc1,challenger,", b",shadow-front-fc4,challenger,")
+        self.reject("shadow stream")
+
+    def test_league_proven_needs_public_leader_with_pass(self):
+        data = (self.root / "scorecard/league.csv").read_text()
+        data = data.replace("front-contact,\"Front line, contact cells: any Russian gain next week\",pending,,",
+                            "front-contact,\"Front line, contact cells: any Russian gain next week\",proven,front-g-contact,")
+        (self.root / "scorecard/league.csv").write_text(data)
+        self.reject("proven only with a public leader")
+
+    def test_league_auc_fails(self):
+        self.replace("scorecard/league.csv", b"Front advance size, all registered cells", b"Front advance size AUC")
+        self.reject("AUC")
+
     def test_mdo_week_fixture_passes_and_is_optional(self):
         check_integrity(self.root, "HEAD")
         (self.root / "scorecard/mdo-week.csv").unlink()
