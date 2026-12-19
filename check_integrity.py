@@ -47,7 +47,7 @@ MDO_WEEK_PARTS = {"G", "ADV", "FC1", "SC-W1", "SW", "IX", "RT-WEEK", "RT-CAL"}
 # row per entrant per question. Held streams appear by name and reason only; a "proven" leader must be public.
 LEAGUE_COLUMNS = ("question,title,state,leader,stream,role,name,model,metric,status,why,floor_results,edge_result,"
                   "edge_mean_gain,counted_weeks,weeks_to_decision,missed_weeks,own_verdict,public,held_reason,labels")
-LEAGUE_STATES = {"proven", "leader, own verdict not recorded", "pending", "baseline stands"}
+LEAGUE_STATES = {"proven", "leader, own verdict not recorded", "pending", "baseline stands", "led by an internal challenger"}
 LEAGUE_STATUSES = {"LEADS", "PROMOTED", "SUPERSEDED", "RETIRED", "STANDALONE", "PENDING"}
 UTC_TIME_SHAPE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\+00:00|Z)\Z")
 
@@ -336,6 +336,8 @@ def check_league(root):
         if row["public"] == "no":
             require(row["held_reason"] and all(row[k] == "" for k in numbers),
                     f"league: held stream {sid} must give a reason and no numbers")
+        require(row["status"] != "RETIRED" or all(row[k] == "" for k in numbers),
+                f"league: retired stream {sid} is out of the track record (no numbers)")
         members = by_stream.setdefault(row["question"], {})
         require(sid not in members, f"league: {row['question']} lists {sid} twice")
         members[sid] = row

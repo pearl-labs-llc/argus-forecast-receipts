@@ -1,4 +1,6 @@
 """Mutation coverage using the exact public record bytes in an isolated directory."""
+import io
+import csv
 import json
 from pathlib import Path
 import shutil
@@ -318,6 +320,18 @@ class IntegrityTests(unittest.TestCase):
         self.assertNotEqual(proven, row)
         path.write_text("".join(lines[:1] + [proven] + [l for l in lines[1:] if l != row] + [row]))
         self.reject("lists front-g-contact twice")
+
+    def test_league_retired_with_numbers_fails(self):
+        path = self.root / "scorecard/league.csv"
+        lines = path.read_text().splitlines(keepends=True)
+        i = next(n for n, line in enumerate(lines) if ",front-adv,incumbent," in line)
+        cells = next(csv.reader([lines[i]]))
+        cells[9], cells[11] = "RETIRED", "CLIM:FAIL;PERS:PASS"   # status, floor_results
+        buf = io.StringIO()
+        csv.writer(buf, lineterminator="\n").writerow(cells)
+        lines[i] = buf.getvalue()
+        path.write_text("".join(lines))
+        self.reject("retired stream front-adv")
 
     def test_league_auc_fails(self):
         self.replace("scorecard/league.csv", b"Front advance size, all registered cells", b"Front advance size AUC")
