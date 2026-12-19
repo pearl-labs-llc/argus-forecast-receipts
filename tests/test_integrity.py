@@ -1,4 +1,6 @@
 """Mutation coverage using the exact public record bytes in an isolated directory."""
+import io
+import csv
 import json
 from pathlib import Path
 import shutil
@@ -289,6 +291,51 @@ class IntegrityTests(unittest.TestCase):
         shutil.rmtree(self.root / "scorecard")
         shutil.copytree(SOURCE / "scorecard", self.root / "scorecard")
         check_integrity(self.root, "HEAD")
+
+    def test_league_fixture_passes_and_is_optional(self):
+        check_integrity(self.root, "HEAD")
+        (self.root / "scorecard/league.csv").unlink()
+        check_integrity(self.root, "HEAD")
+
+    def test_league_held_stream_with_numbers_fails(self):
+        self.replace("scorecard/league.csv", b"FC1,brier,PENDING,,,,,,,,", b"FC1,brier,PENDING,,,,,3,,,")
+        self.reject("held stream front-fc1")
+
+    def test_league_shadow_stream_fails(self):
+        self.replace("scorecard/league.csv", b",front-fc1,challenger,", b",shadow-front-fc4,challenger,")
+        self.reject("shadow stream")
+
+    def test_league_proven_needs_public_leader_with_pass(self):
+        data = (self.root / "scorecard/league.csv").read_text()
+        data = data.replace("front-contact,\"Front line, contact cells: any Russian gain next week\",pending,,",
+                            "front-contact,\"Front line, contact cells: any Russian gain next week\",proven,front-g-contact,")
+        (self.root / "scorecard/league.csv").write_text(data)
+        self.reject("proven only with a public leader")
+
+    def test_league_duplicate_row_fails(self):
+        path = self.root / "scorecard/league.csv"
+        lines = path.read_text().splitlines(keepends=True)
+        row = next(l for l in lines[1:] if ",front-g-contact," in l)
+        proven = row.replace(",pending,,front-g-contact,", ",proven,front-g-contact,front-g-contact,", 1)
+        self.assertNotEqual(proven, row)
+        path.write_text("".join(lines[:1] + [proven] + [l for l in lines[1:] if l != row] + [row]))
+        self.reject("lists front-g-contact twice")
+
+    def test_league_retired_with_numbers_fails(self):
+        path = self.root / "scorecard/league.csv"
+        lines = path.read_text().splitlines(keepends=True)
+        i = next(n for n, line in enumerate(lines) if ",front-adv,incumbent," in line)
+        cells = next(csv.reader([lines[i]]))
+        cells[9], cells[11] = "RETIRED", "CLIM:FAIL;PERS:PASS"   # status, floor_results
+        buf = io.StringIO()
+        csv.writer(buf, lineterminator="\n").writerow(cells)
+        lines[i] = buf.getvalue()
+        path.write_text("".join(lines))
+        self.reject("retired stream front-adv")
+
+    def test_league_auc_fails(self):
+        self.replace("scorecard/league.csv", b"Front advance size, all registered cells", b"Front advance size AUC")
+        self.reject("AUC")
 
     def test_mdo_week_fixture_passes_and_is_optional(self):
         check_integrity(self.root, "HEAD")

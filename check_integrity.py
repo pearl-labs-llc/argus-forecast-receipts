@@ -43,6 +43,12 @@ SCORECARD_LABELS = "RESEARCH_MODE;NOT_QUOTABLE"
 MDO_WEEK_COLUMNS = ("bundle_id,cycle_sunday,sealed,bundle_sealed_utc,bundle_sha256,part,domain,part_forecast_id,"
                     "part_sha256,part_committed_utc,status,missing_reason,labels")
 MDO_WEEK_PARTS = {"G", "ADV", "FC1", "SC-W1", "SW", "IX", "RT-WEEK", "RT-CAL"}
+# The forecast league (ARG-1784, FORECAST-LEAGUE-PREREG-v1 in the ARGUS Battle Database): a derived status table, one
+# row per entrant per question. Held streams appear by name and reason only; a "proven" leader must be public.
+LEAGUE_COLUMNS = ("question,title,state,leader,stream,role,name,model,metric,status,why,floor_results,edge_result,"
+                  "edge_mean_gain,counted_weeks,weeks_to_decision,missed_weeks,own_verdict,public,held_reason,labels")
+LEAGUE_STATES = {"proven", "leader, own verdict not recorded", "pending", "baseline stands", "led by an internal challenger"}
+LEAGUE_STATUSES = {"LEADS", "PROMOTED", "SUPERSEDED", "RETIRED", "STANDALONE", "PENDING"}
 UTC_TIME_SHAPE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\+00:00|Z)\Z")
 
 
@@ -310,6 +316,41 @@ def check_scorecard(root):
                     f"scorecard: front-g latest G or climatology Brier differs from scores.csv")
 
 
+def check_league(root):
+    """Optional scorecard/league.csv: shape, labels, no AUC, no shadow streams, no numbers for held streams, and a
+    proven leader only when that stream is public and its own verdict is recorded as PASS."""
+    if not (root / "scorecard/league.csv").exists():
+        return
+    rows = read_rows(root, "scorecard/league.csv", LEAGUE_COLUMNS, allow_empty=True)
+    require(not re.search(r"\bauc\b", (root / "scorecard/league.csv").read_text(encoding="utf-8"), re.I),
+            "scorecard/league.csv: AUC is never published")
+    by_stream = {}
+    for row in rows:
+        sid = row["stream"]
+        require(row["labels"] == SCORECARD_LABELS, f"league: {sid} lacks {SCORECARD_LABELS}")
+        require(not sid.startswith("shadow-"), f"league: shadow stream {sid} is never published")
+        require(row["state"] in LEAGUE_STATES and row["status"] in LEAGUE_STATUSES, f"league: {sid} state or status")
+        require(row["public"] in {"yes", "no"} and row["role"] in {"incumbent", "challenger"}, f"league: {sid} public or role")
+        require(all(PLAIN_TEXT.match(row[k]) for k in ("title", "name", "why", "held_reason")), f"league: {sid} text")
+        numbers = ("floor_results", "edge_result", "edge_mean_gain", "counted_weeks", "weeks_to_decision", "missed_weeks")
+        if row["public"] == "no":
+            require(row["held_reason"] and all(row[k] == "" for k in numbers),
+                    f"league: held stream {sid} must give a reason and no numbers")
+        require(row["status"] != "RETIRED" or all(row[k] == "" for k in numbers),
+                f"league: retired stream {sid} is out of the track record (no numbers)")
+        members = by_stream.setdefault(row["question"], {})
+        require(sid not in members, f"league: {row['question']} lists {sid} twice")
+        members[sid] = row
+    for q, members in by_stream.items():
+        states = {r["state"] for r in members.values()}
+        leaders = {r["leader"] for r in members.values()}
+        require(len(states) == 1 and len(leaders) == 1, f"league: rows of {q} disagree")
+        if states == {"proven"}:
+            lead = members.get(leaders.pop())
+            require(lead is not None and lead["public"] == "yes" and lead["own_verdict"] == "PASS",
+                    f"league: {q} is proven only with a public leader whose own verdict is PASS")
+
+
 def check_mdo_week(root):
     """Optional scorecard/mdo-week.csv: shape, labels, hashes and times only, one row per bundle part."""
     if not (root / "scorecard/mdo-week.csv").exists():
@@ -355,6 +396,7 @@ def check_integrity(root, base=None):
         check_history(root, base)
     check_scorecard(root)
     check_mdo_week(root)
+    check_league(root)
 
 
 def main():
