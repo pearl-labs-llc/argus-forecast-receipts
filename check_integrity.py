@@ -336,7 +336,9 @@ def check_league(root):
         if row["public"] == "no":
             require(row["held_reason"] and all(row[k] == "" for k in numbers),
                     f"league: held stream {sid} must give a reason and no numbers")
-        by_stream.setdefault(row["question"], {})[sid] = row
+        members = by_stream.setdefault(row["question"], {})
+        require(sid not in members, f"league: {row['question']} lists {sid} twice")
+        members[sid] = row
     for q, members in by_stream.items():
         states = {r["state"] for r in members.values()}
         leaders = {r["leader"] for r in members.values()}

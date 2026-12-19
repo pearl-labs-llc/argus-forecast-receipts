@@ -310,6 +310,15 @@ class IntegrityTests(unittest.TestCase):
         (self.root / "scorecard/league.csv").write_text(data)
         self.reject("proven only with a public leader")
 
+    def test_league_duplicate_row_fails(self):
+        path = self.root / "scorecard/league.csv"
+        lines = path.read_text().splitlines(keepends=True)
+        row = next(l for l in lines[1:] if ",front-g-contact," in l)
+        proven = row.replace(",pending,,front-g-contact,", ",proven,front-g-contact,front-g-contact,", 1)
+        self.assertNotEqual(proven, row)
+        path.write_text("".join(lines[:1] + [proven] + [l for l in lines[1:] if l != row] + [row]))
+        self.reject("lists front-g-contact twice")
+
     def test_league_auc_fails(self):
         self.replace("scorecard/league.csv", b"Front advance size, all registered cells", b"Front advance size AUC")
         self.reject("AUC")
