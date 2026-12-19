@@ -30,6 +30,7 @@ From 2026-12-08, `scorecard/` lays every live ARGUS forecast beside the naive ba
 - `weeks.csv`: every week behind those counts, including uncounted and awaiting weeks.
 - Every row is labelled `RESEARCH_MODE;NOT_QUOTABLE`. No AUC is published: most front cells are coast or border slivers that inflate it.
 - Forecasts whose inputs are not cleared for public commercial use (air-defence and strike forecasts resolved on a CC BY-NC-SA data set; a challenger that uses the DeepStateMap API) are listed with the reason and no numbers.
+- `mdo-week.csv` (from 2026-12-20): each week's sealed multi-domain bundle (MDO-WEEK), one row per part, with the part's sealed record hash and lock time. Hashes and times only: what a part forecasts stays locked until its week resolves.
 - `check_integrity.py` refuses a scorecard that lacks the labels, carries AUC, gives numbers for a held forecast, or whose rule v1 G and climatology Briers differ from `scores.csv`.
 - Credits: front line, DeepStateMap.live; event reports, VIINA (Zhukov), ODbL.
 

@@ -1,0 +1,3 @@
+bundle_id,cycle_sunday,sealed,bundle_sealed_utc,bundle_sha256,part,domain,part_forecast_id,part_sha256,part_committed_utc,status,missing_reason,labels
+mdo-week-2026-12-13,2026-12-13,yes,2026-12-13T18:15:14+00:00,b17a8acb7acf6f7042deb0852679ef1105ddce57388363a472e0fc7ab2b11fd2,G,ground,mdo-front-2026-12-13,34e62a06fdee1ac6294464b6d0490563a5c40f28b896c478ac9c1fb03bfcb85a,2026-12-13T17:06:36+00:00,sealed,,RESEARCH_MODE;NOT_QUOTABLE
+mdo-week-2026-12-13,2026-12-13,yes,2026-12-13T18:15:14+00:00,b17a8acb7acf6f7042deb0852679ef1105ddce57388363a472e0fc7ab2b11fd2,RT-WEEK,,,,,missing,not issued,RESEARCH_MODE;NOT_QUOTABLE

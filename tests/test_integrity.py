@@ -20,8 +20,11 @@ class IntegrityTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         for name in ("receipts.csv", "scores.csv", "SCORING-RULE-v1.md", "SCORING-RULE-v1-ADDENDUM-1.md"):
             shutil.copyfile(SOURCE / name, self.root / name)
-        for name in ("reveals", "advance", "scorecard"):
+        for name in ("reveals", "advance"):
             shutil.copytree(SOURCE / name, self.root / name)
+        # The scorecard is rebuilt every cycle, so the mutation tests below run on a fixed copy of the 2026-12-08
+        # publication (its rule v1 G scores are in the append-only scores.csv for good) plus a fixed bundle list.
+        shutil.copytree(SOURCE / "tests/fixtures/scorecard-2026-12-08", self.root / "scorecard")
         subprocess.run(["git", "init", "-q", str(self.root)], check=True)
         self.git("add", ".")
         self.git("-c", "user.name=Integrity tests", "-c", "user.email=tests@example.invalid",
@@ -280,6 +283,46 @@ class IntegrityTests(unittest.TestCase):
         self.replace("scorecard/scorecard.csv", b"pending: 5 of 8", b"auc 0.9; pending: 5 of 8")
         with self.assertRaisesRegex(ValueError, "AUC"):
             check_integrity(self.root)
+
+    def test_published_scorecard_passes(self):
+        # The live files, whatever cycle they come from, must pass the same checks as the fixture.
+        shutil.rmtree(self.root / "scorecard")
+        shutil.copytree(SOURCE / "scorecard", self.root / "scorecard")
+        check_integrity(self.root, "HEAD")
+
+    def test_mdo_week_fixture_passes_and_is_optional(self):
+        check_integrity(self.root, "HEAD")
+        (self.root / "scorecard/mdo-week.csv").unlink()
+        check_integrity(self.root, "HEAD")
+
+    def test_mdo_week_missing_part_with_hash_fails(self):
+        self.replace("scorecard/mdo-week.csv", b"RT-WEEK,,,,,missing", b"RT-WEEK,,x," + b"a" * 64 + b",,missing")
+        self.reject("missing part RT-WEEK carries a hash")
+
+    def test_mdo_week_short_hash_fails(self):
+        self.replace("scorecard/mdo-week.csv", b",34e62a06", b",34e6x")
+        self.reject("mdo-week")
+
+    def test_mdo_week_labels_required(self):
+        self.replace("scorecard/mdo-week.csv", b"sealed,,RESEARCH_MODE;NOT_QUOTABLE", b"sealed,,RESEARCH_MODE")
+        self.reject("lacks RESEARCH_MODE;NOT_QUOTABLE")
+
+    def test_mdo_week_not_a_sunday_fails(self):
+        data = (self.root / "scorecard/mdo-week.csv").read_text().replace("2026-12-13,2026-12-13", "2026-12-14,2026-12-14")
+        (self.root / "scorecard/mdo-week.csv").write_text(data.replace("mdo-week-2026-12-13", "mdo-week-2026-12-14"))
+        self.reject("is not mdo-week-<Sunday>")
+
+    def test_mdo_week_unknown_part_fails(self):
+        self.replace("scorecard/mdo-week.csv", b",G,ground,", b",Z,ground,")
+        self.reject("unknown part Z")
+
+    def test_mdo_week_markup_fails(self):
+        self.replace("scorecard/mdo-week.csv", b"not issued", b"<script>")
+        self.reject("text")
+
+    def test_mdo_week_auc_fails(self):
+        self.replace("scorecard/mdo-week.csv", b"not issued", b"auc 0.9")
+        self.reject("AUC is never published")
 
     def test_scorecard_is_optional(self):
         shutil.rmtree(self.root / "scorecard")

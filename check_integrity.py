@@ -38,6 +38,13 @@ SCORECARD_COLUMNS = ("stream_id,name,domain,model,metric,scope,question,baseline
 SCORECARD_WEEK_COLUMNS = ("stream,forecast_id,issued,due,status,counted,question,baseline,model_score,baseline_score,"
                           "model_lower,resolution,labels")
 SCORECARD_LABELS = "RESEARCH_MODE;NOT_QUOTABLE"
+# The weekly multi-domain bundle list (ARG-1919): one row per part of each sealed MDO-WEEK bundle, hashes and times
+# only. What a part forecasts stays in the Battle Database until its week resolves, so no column may carry a number.
+MDO_WEEK_COLUMNS = ("bundle_id,cycle_sunday,sealed,bundle_sealed_utc,bundle_sha256,part,domain,part_forecast_id,"
+                    "part_sha256,part_committed_utc,status,missing_reason,labels")
+MDO_WEEK_PARTS = {"G", "ADV", "FC1", "SC-W1", "SW", "IX", "RT-WEEK", "RT-CAL"}
+UTC_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\+00:00|Z)\Z")
+PLAIN_TEXT = re.compile(r"[^\x00-\x1f<>]{0,160}\Z")
 HEX_SHA = re.compile(r"[0-9a-f]{64}\Z")
 # A forecast may gain later status lines (pending -> confirmed -> resolved/missed); the newest line wins, the first
 # line is the commitment and every commitment field stays identical. Mirrors the ARGUS app's receipts parser.
@@ -290,6 +297,40 @@ def check_scorecard(root):
                     f"scorecard: front-g latest G or climatology Brier differs from scores.csv")
 
 
+def check_mdo_week(root):
+    """Optional scorecard/mdo-week.csv: shape, labels, hashes and times only, one row per bundle part."""
+    if not (root / "scorecard/mdo-week.csv").exists():
+        return
+    rows = read_rows(root, "scorecard/mdo-week.csv", MDO_WEEK_COLUMNS, allow_empty=True)
+    require(not re.search(r"\bauc\b", (root / "scorecard/mdo-week.csv").read_text(encoding="utf-8"), re.I),
+            "scorecard/mdo-week.csv: AUC is never published")
+    bundles, seen = {}, set()
+    for row in rows:
+        bid = row["bundle_id"]
+        require(row["labels"] == SCORECARD_LABELS, f"mdo-week: {bid} {row['part']} lacks {SCORECARD_LABELS}")
+        try:
+            sunday = date.fromisoformat(row["cycle_sunday"])
+        except ValueError:
+            raise ValueError(f"mdo-week: {bid} cycle_sunday is not a date")
+        require(sunday.weekday() == 6 and bid == f"mdo-week-{row['cycle_sunday']}", f"mdo-week: {bid} is not mdo-week-<Sunday>")
+        require(row["sealed"] in {"yes", "no"}, f"mdo-week: {bid} sealed must be yes or no")
+        require(UTC_TIME.match(row["bundle_sealed_utc"]) and HEX_SHA.match(row["bundle_sha256"]), f"mdo-week: {bid} time or hash")
+        head = (row["sealed"], row["bundle_sealed_utc"], row["bundle_sha256"])
+        require(bundles.setdefault(bid, head) == head, f"mdo-week: rows of {bid} disagree")
+        require(row["part"] in MDO_WEEK_PARTS, f"mdo-week: {bid} unknown part {row['part']}")
+        require((bid, row["part"]) not in seen, f"mdo-week: {bid} lists {row['part']} twice")
+        seen.add((bid, row["part"]))
+        require(PLAIN_TEXT.match(row["domain"]) and PLAIN_TEXT.match(row["missing_reason"]), f"mdo-week: {bid} text")
+        if row["status"] == "sealed":
+            require(re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,60}", row["part_forecast_id"]) and HEX_SHA.match(row["part_sha256"])
+                    and UTC_TIME.match(row["part_committed_utc"]) and row["missing_reason"] == "",
+                    f"mdo-week: {bid} sealed part {row['part']} is incomplete")
+        else:
+            require(row["status"] == "missing", f"mdo-week: {bid} {row['part']} status must be sealed or missing")
+            require(row["part_forecast_id"] == row["part_sha256"] == row["part_committed_utc"] == "",
+                    f"mdo-week: {bid} missing part {row['part']} carries a hash")
+
+
 def check_integrity(root, base=None):
     root = Path(root)
     for filename, digest in RULE_PINS.items():
@@ -300,6 +341,7 @@ def check_integrity(root, base=None):
     if base:
         check_history(root, base)
     check_scorecard(root)
+    check_mdo_week(root)
 
 
 def main():
