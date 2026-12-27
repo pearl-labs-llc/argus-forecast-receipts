@@ -29,7 +29,12 @@ SCORE_COLUMNS = {
     "": "forecast_id,counted_under_rule_v1,cells,cells_with_gain,model,brier,log_loss,auc,top10_hits,climatology_brier",
     "advance/": "forecast_id,counted_under_advance_rule_v1,cells,model,crps_km2,mae_log1p_median",
 }
-TABLES = ("receipts.csv", "scores.csv", "advance/receipts.csv", "advance/scores.csv")
+TABLES = ("receipts.csv", "scores.csv", "advance/receipts.csv", "advance/scores.csv", "verdict.csv")
+# The rule v1 verdict (SCORING-RULE-v1.md section 4, method in ADDENDUM-1): published once, whichever way it goes.
+VERDICT_COLUMNS = "rule_version,counted_weeks,mean_diff,ci_low,ci_high,verdict,method_ref,published_utc"
+VERDICT_WEEKS = 8
+VERDICT_SKILL = "skill over climatology demonstrated (rule v1)"
+VERDICT_NO_SKILL = "no demonstrated skill over climatology (rule v1)"
 # The all-forecasts scorecard (ARG-1899) is a derived summary rebuilt each cycle from the ARGUS Battle Database
 # resolution records; it is not part of the append-only record, so it is checked for shape and honesty, not history.
 SCORECARD_COLUMNS = ("stream_id,name,domain,model,metric,scope,question,baseline,counted_weeks,model_lower_weeks,"
@@ -276,6 +281,30 @@ def check_history(root, base):
             require(new.startswith(old), f"{filename}: existing CSV bytes changed; append only")
 
 
+def check_verdict(root):
+    """Optional verdict.csv: one row, its mean recomputed from the first 8 counted weeks in scores.csv, and wording that
+    follows from its own numbers. The bootstrap interval needs numpy, so it is not recomputed here."""
+    if not (root / "verdict.csv").exists():
+        return
+    rows = read_rows(root, "verdict.csv", VERDICT_COLUMNS)
+    require(len(rows) == 1, "verdict.csv: the rule v1 verdict is published once")
+    row = rows[0]
+    require(row["rule_version"] == "v1" and row["counted_weeks"] == str(VERDICT_WEEKS), "verdict.csv: rule version or week count")
+    require(row["method_ref"] == "SCORING-RULE-v1-ADDENDUM-1.md", "verdict.csv: method must be addendum 1")
+    require(utc_time_ok(row["published_utc"]), "verdict.csv: publication time")
+    issued = {r["forecast_id"]: r["issued_for_map_date"] for r in read_rows(root, "receipts.csv", RECEIPT_COLUMNS.format(counted="counted_under_rule_v1"))}
+    weeks = sorted((issued[r["forecast_id"]], float(r["climatology_brier"]) - float(r["brier"]))
+                   for r in read_rows(root, "scores.csv", SCORE_COLUMNS[""])
+                   if r["model"] == "G" and counted(r["counted_under_rule_v1"]))[:VERDICT_WEEKS]
+    require(len(weeks) == VERDICT_WEEKS, "verdict.csv: fewer than 8 counted weeks are published")
+    mean, low, high = (number(row[k], f"verdict.csv: {k}", minimum=-1, maximum=1) for k in ("mean_diff", "ci_low", "ci_high"))
+    # scores.csv carries 6 decimals, the verdict full precision: two roundings of 5e-7 each.
+    require(abs(mean - sum(d for _, d in weeks) / VERDICT_WEEKS) <= 1.1e-6, "verdict.csv: mean_diff differs from scores.csv")
+    require(low <= mean <= high, "verdict.csv: the interval does not contain the mean")
+    require(row["verdict"] == (VERDICT_SKILL if mean > 0 and low > 0 else VERDICT_NO_SKILL),
+            "verdict.csv: wording does not follow from the numbers")
+
+
 def check_scorecard(root):
     """Optional scorecard/: labels on every row, no AUC, no numbers for held streams, and rule v1 G scores that
     match scores.csv exactly."""
@@ -394,6 +423,7 @@ def check_integrity(root, base=None):
         check_lane(root, prefix)
     if base:
         check_history(root, base)
+    check_verdict(root)
     check_scorecard(root)
     check_mdo_week(root)
     check_league(root)
