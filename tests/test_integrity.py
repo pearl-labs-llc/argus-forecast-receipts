@@ -53,9 +53,10 @@ class IntegrityTests(unittest.TestCase):
         return self.root / "reveals/mdo-front-2026-10-02.json"
 
     def test_existing_public_record_and_hash_unchanged(self):
-        before = {name: (self.root / name).read_bytes() for name in TABLES}
+        tables = [name for name in TABLES if (self.root / name).exists()]  # verdict.csv exists only once published
+        before = {name: (self.root / name).read_bytes() for name in tables}
         check_integrity(self.root, "HEAD")
-        self.assertEqual(before, {name: (self.root / name).read_bytes() for name in TABLES})
+        self.assertEqual(before, {name: (self.root / name).read_bytes() for name in tables})
         self.assertEqual(forecast_hash(json.loads(self.reveal().read_text())),
                          "d4ddcd56f41b97191166ee5b949c346fa716df4d0fca8944e2b1a52c2790821b")
 
@@ -379,6 +380,80 @@ class IntegrityTests(unittest.TestCase):
     def test_mdo_week_auc_fails(self):
         self.replace("scorecard/mdo-week.csv", b"not issued", b"auc 0.9")
         self.reject("AUC is never published")
+
+    def verdict(self, sign=1, **over):
+        """verdict.csv over 8 counted weeks: the record's own first 8, or enough of them re-marked (test only)."""
+        rows = list(csv.DictReader(io.StringIO((self.root / "scores.csv").read_text())))
+        g = [r for r in rows if r["model"] == "G"]
+        chosen = {r["forecast_id"] for r in ([r for r in g if r["counted_under_rule_v1"] == "yes"]
+                                             + [r for r in g if r["counted_under_rule_v1"] != "yes"])[:8]}
+        lines = (self.root / "receipts.csv").read_text().splitlines()
+        out = [lines[0]]
+        for rec in csv.reader(lines[1:]):
+            rec[4] = "yes (test)" if rec[0] in chosen else "no (test)"
+            out.append(",".join(rec))
+        (self.root / "receipts.csv").write_text("\n".join(out) + "\n")
+        diffs = []
+        body = [",".join(rows[0])]
+        for r in rows:
+            r["counted_under_rule_v1"] = "yes" if r["forecast_id"] in chosen else "no"
+            if sign < 0:
+                r["brier"], r["climatology_brier"] = r["climatology_brier"], r["brier"]
+            if r["forecast_id"] in chosen and r["model"] == "G":
+                diffs.append(float(r["climatology_brier"]) - float(r["brier"]))
+            body.append(",".join(r.values()))
+        (self.root / "scores.csv").write_text("\n".join(body) + "\n")
+        shutil.rmtree(self.root / "scorecard")
+        mean = sum(diffs) / 8
+        row = {"rule_version": "v1", "counted_weeks": "8", "mean_diff": repr(mean), "ci_low": repr(mean - 0.001),
+               "ci_high": repr(mean + 0.001), "method_ref": "SCORING-RULE-v1-ADDENDUM-1.md", "published_utc": "2027-01-03T18:00:00Z",
+               "verdict": "skill over climatology demonstrated (rule v1)" if sign > 0 else "no demonstrated skill over climatology (rule v1)"}
+        row.update(over)
+        (self.root / "verdict.csv").write_text(
+            "rule_version,counted_weeks,mean_diff,ci_low,ci_high,verdict,method_ref,published_utc\n"
+            + ",".join(row[k] for k in "rule_version,counted_weeks,mean_diff,ci_low,ci_high,verdict,method_ref,published_utc".split(",")) + "\n")
+
+    def reject_verdict(self, message):
+        with self.assertRaisesRegex(ValueError, message):
+            check_integrity(self.root)
+
+    def test_verdict_passes_either_way(self):
+        self.verdict()
+        check_integrity(self.root)
+
+    def test_verdict_no_skill_passes(self):
+        self.verdict(sign=-1)
+        check_integrity(self.root)
+
+    def test_verdict_wording_must_follow_numbers(self):
+        self.verdict(sign=-1, verdict="skill over climatology demonstrated (rule v1)")
+        self.reject_verdict("wording")
+
+    def test_verdict_interval_touching_zero_is_not_skill(self):
+        self.verdict(ci_low="-0.0001")
+        self.reject_verdict("wording")
+
+    def test_verdict_mean_must_match_scores(self):
+        self.verdict(mean_diff="0.02", ci_low="0.01", ci_high="0.03")
+        self.reject_verdict("mean_diff differs")
+
+    def test_verdict_needs_eight_counted_weeks(self):
+        self.verdict()
+        scores = (self.root / "scores.csv").read_text()
+        receipts = (self.root / "receipts.csv").read_text()
+        fid = next(r["forecast_id"] for r in csv.DictReader(io.StringIO(scores)) if r["counted_under_rule_v1"] == "yes")
+        (self.root / "scores.csv").write_text(scores.replace(f"{fid},yes", f"{fid},no"))
+        (self.root / "receipts.csv").write_text("\n".join(
+            line.replace("yes (test)", "no (test)") if line.startswith(fid + ",") else line for line in receipts.splitlines()) + "\n")
+        self.reject_verdict("fewer than 8")
+
+    def test_published_verdict_is_append_only(self):
+        self.verdict()
+        self.git("add", ".")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "verdict")
+        self.replace("verdict.csv", b"2027-01-03", b"2027-01-04")
+        with self.assertRaisesRegex(ValueError, "append only"):
+            check_integrity(self.root, "HEAD")
 
     def test_scorecard_is_optional(self):
         shutil.rmtree(self.root / "scorecard")
